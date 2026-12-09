@@ -4,7 +4,7 @@
   const V2_CACHE_PREFIX = 'alpfit-v2-cache-';
   const V2_DIRTY_PREFIX = 'alpfit-v2-pending-';
   const APP_VERSION = 1; // Yerel veri şeması v1 kalır: mevcut kayıtlar silinmez.
-  const APP_LABEL = '2.2';
+  const APP_LABEL = '2.3';
   const $ = (selector) => document.querySelector(selector);
   const app = $('#app');
   const today = () => {
@@ -121,6 +121,39 @@
   function getDay(){return data.days.find(d=>d.id===selectedDayId) || data.days[0];}
   function sessionKey(dayId=selectedDayId,date=selectedDate){return `${date}|${dayId}`;}
   function getSession(dayId=selectedDayId,date=selectedDate){return data.workoutLogs[sessionKey(dayId,date)] || {sets:{},completedAt:null};}
+  // V2.3: Geçmiş yalnızca hesabın mevcut workoutLogs kayıtlarından okunur.
+  function workoutHistory(){
+    return Object.entries(data.workoutLogs).flatMap(([key,log])=>{
+      if(!log || typeof log!=='object')return [];
+      const [keyDate,keyDay]=key.split('|');
+      const date=log.date||keyDate,dayId=log.dayId||keyDay;
+      const done=Object.values(log.sets||{}).filter(s=>s?.done===true).length;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||(!done&&!log.completedAt))return [];
+      return [{...log,date,dayId,done}];
+    }).sort((a,b)=>b.date.localeCompare(a.date)||[b.lastSetAt||'',b.completedAt||''].sort().at(-1).localeCompare([a.lastSetAt||'',a.completedAt||''].sort().at(-1)));
+  }
+  function historyDate(date){return new Date(date+'T12:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'});}
+  function lastWorkoutCard(){
+    const history=workoutHistory().filter(s=>s.date<=today()), log=history[0];
+    if(!log)return `<div class="card last-workout"><div class="eyebrow">SON ANTRENMANIN</div><p class="hint">Henüz kaydedilmiş antrenman yok.</p></div>`;
+    const i=data.days.findIndex(d=>d.id===log.dayId),day=data.days[i];
+    const ambiguous=history.some(other=>other!==log&&other.date===log.date&&(!(other.lastSetAt||other.completedAt)||!(log.lastSetAt||log.completedAt)));
+    return `<div class="card last-workout"><div class="eyebrow">SON ANTRENMANIN</div><div class="between"><div class="grow"><h3>${day?`Program ${i+1} · ${esc(day.name)}`:'Silinmiş program'}</h3><p class="hint">${esc(historyDate(log.date))} · ${log.done} set · ${log.completedAt?'Tamamlandı':'Set kaydı var, tamamlanmadı'}</p></div>${day?`<button class="secondary" data-action="open-last-workout" data-id="${esc(log.dayId)}" data-date="${esc(log.date)}">Kaydı aç →</button>`:''}</div>${ambiguous?'<p class="tiny muted">Bu tarihte birden fazla kayıt var; eski kayıtlarda seans sırası kesin olmayabilir.</p>':''}</div>`;
+  }
+  function recordedValue(value){return value!==''&&value!=null&&Number.isFinite(Number(value))&&Number(value)>=0;}
+  function previousExercise(ex,history){
+    for(const log of history){
+      const prefix=ex.id+'-';
+      const rows=Object.entries(log.sets||{}).filter(([key,r])=>key.startsWith(prefix)&&/^\d+$/.test(key.slice(prefix.length))&&r?.done===true)
+        .map(([key,r])=>({index:Number(key.slice(prefix.length)),weight:recordedValue(r.weight)?Number(r.weight):null,reps:recordedValue(r.reps)?Number(r.reps):null})).sort((a,b)=>a.index-b.index);
+      if(rows.length)return {date:log.date,rows,completed:!!log.completedAt};
+    }
+    return null;
+  }
+  function previousExerciseCard(prev){
+    if(!prev)return '<div class="previous-exercise"><span class="tiny muted">Bu hareket için önceki set kaydı yok.</span></div>';
+    return `<div class="previous-exercise"><div class="previous-label">ÖNCEKİ ANTRENMAN · ${esc(historyDate(prev.date))}${prev.completed?'':' · Tamamlanmadı'}</div><div class="previous-sets">${prev.rows.map(r=>`<span class="previous-set"><span>${r.index+1}. set</span><strong>${r.weight===null?'KG kaydedilmedi':`${fmt(r.weight,2)} kg`}${r.reps===null?'':` × ${fmt(r.reps)}`}</strong>${r.reps===null?'<span>Tekrar kaydedilmedi</span>':''}</span>`).join('')}</div></div>`;
+  }
   function getFoods(date=selectedDate){return Array.isArray(data.foodLogs[date])?data.foodLogs[date]:[];}
   function nutritionTotals(date=selectedDate){return getFoods(date).reduce((a,item)=>{for(const k of ['kcal','p','c','f']) a[k]+=number(item[k])*number(item.amount)/number(item.base,100);return a;},{kcal:0,p:0,c:0,f:0});}
   function sessionStats(day,date=selectedDate){const log=getSession(day.id,date);const total=day.exercises.reduce((n,ex)=>n+number(ex.sets),0);const done=day.exercises.reduce((n,ex)=>n+Array.from({length:number(ex.sets)},(_,i)=>log.sets?.[ex.id+'-'+i]?.done?1:0).reduce((a,b)=>a+b,0),0);return {done,total,completed:!!log.completedAt};}
@@ -155,7 +188,7 @@
     const anyFinished=logsToday.find(x=>x.completed), anyInProgress=logsToday.find(x=>x.done>0 && !x.completed);
     app.innerHTML = `<p class="eyebrow">KİŞİSEL TAKİP ASİSTANIN</p><h1>Her tekrar, <span style="color:var(--accent)">ileri.</span></h1><p class="lead">${esc(dateLabel(selectedDate))} · Antrenmanını ve beslenmeni tek yerden yönet.</p>
       <div class="hero"><div><div class="eyebrow" style="color:#3a5c0b">BUGÜNÜN PLANI</div><h2>${anyFinished?'Antrenman tamamlandı!':anyInProgress?'Güzel gidiyorsun. Devam!':'Hazırsan başlayalım.'}</h2><p>${anyFinished?esc(anyFinished.day.name)+' tamamlandı.':anyInProgress?`${anyInProgress.done} seti bitirdin.`:'Hareketlerini ve yediklerini kaydet. Küçük adımlar fark yaratır.'}</p><button class="secondary" data-nav="workout" style="margin-top:14px;background:#122008;color:#efffd8;border:0;min-height:38px">Antrenmana git →</button></div><div class="hero-art" aria-hidden="true">✦</div></div>
-      ${dateNav()}${goalsSummary()}
+      ${lastWorkoutCard()}${dateNav()}${goalsSummary()}
       ${sectionTitle('Hızlı işlemler')}<div class="quick-grid">
       <button class="quick" data-nav="workout"><span class="emoji">🏋️</span><strong>Antrenman</strong><small>Set & ağırlık kaydet</small></button>
       <button class="quick" data-action="favorite-breakfast"><span class="emoji">🥣</span><strong>Kahvaltı ekle</strong><small>Hazır tarif, tek dokunuş</small></button>
@@ -167,21 +200,25 @@
   }
   function renderWorkout(){
     const day=getDay(), sess=getSession(), stats=sessionStats(day);
+    const past=workoutHistory().filter(log=>log.dayId===day.id&&log.date<selectedDate);
     app.innerHTML=`<p class="eyebrow">ANTRENMAN TAKİBİ</p><h1>Programım</h1><p class="lead">7 ayrı programını düzenle; sabah ve akşam antrenmanlarına farklı isim verebilirsin.</p><div class="button-row" style="margin-bottom:14px"><button class="secondary" data-action="open-program-import">📋 Metin / TXT ile program aktar</button><button class="secondary" data-nav="shared">💑 Ortak program düzenleyici</button></div>${dateNav()}
+      ${selectedDate!==today()?`<div class="card between last-workout"><div class="grow"><strong>Geçmiş / seçili tarih</strong><p class="hint">${esc(historyDate(selectedDate))} · Değişiklikler bu tarihe kaydedilir.</p></div><button class="secondary" data-action="today">Bugüne dön</button></div>`:''}
       <div class="chips">${data.days.map((d,i)=>`<button class="${d.id===day.id?'active':''}" data-action="select-day" data-id="${esc(d.id)}">${esc(d.name)}</button>`).join('')}</div>
       <div class="card"><div class="between"><div><div class="eyebrow">SEÇİLİ GÜN</div><h2>${esc(day.name)}</h2><p class="hint">${esc(day.focus)}</p></div><button class="icon-mini" data-action="edit-day" title="Günü düzenle" aria-label="Günü düzenle">✎</button></div>
       <div class="kpi-list"><span class="pill">${day.exercises.length} hareket</span><span class="pill">${stats.done} / ${stats.total} set</span>${sess.completedAt?'<span class="pill">✓ Tamamlandı</span>':''}</div><div class="progress"><span style="width:${pct(stats.done,stats.total)}%"></span></div></div>
       ${sectionTitle('Hareketler',`<button class="secondary" data-action="add-exercise">+ Hareket ekle</button>`)}
-      ${day.exercises.length?day.exercises.map((ex,k)=>renderExercise(ex,k,sess)).join(''):`<div class="empty"><div class="emoji">🏋️</div><strong>Bu günün hareketleri henüz eklenmedi</strong><p>Önce konuştuğumuz programın ayrıntıları burada mevcut değil. Hareketlerini ekleyerek gerçek programını oluşturabilirsin.</p><button class="primary" data-action="add-exercise">+ İlk hareketi ekle</button></div>`}
+      ${day.exercises.length?day.exercises.map((ex,k)=>renderExercise(ex,k,sess,past)).join(''):`<div class="empty"><div class="emoji">🏋️</div><strong>Bu günün hareketleri henüz eklenmedi</strong><p>Önce konuştuğumuz programın ayrıntıları burada mevcut değil. Hareketlerini ekleyerek gerçek programını oluşturabilirsin.</p><button class="primary" data-action="add-exercise">+ İlk hareketi ekle</button></div>`}
       ${day.exercises.length?`<div class="button-row"><button class="primary" data-action="complete-session">${sess.completedAt?'✓ Tamamlandı · Tekrar kaydet':'✓ Antrenmanı tamamla'}</button></div>`:''}
       <p class="hint" style="margin-top:16px">Setleri işaretlediğinde kayıt otomatik saklanır. Ağırlık ve tekrar alanlarını da değiştirebilirsin. ${sess.completedAt?'Tamamlanan seansı değiştirebilirsin.':''}</p>`;
   }
-  function renderExercise(ex,index,sess){
+  function renderExercise(ex,index,sess,past){
+    const prev=previousExercise(ex,past);
     const sets=number(ex.sets), keys=Array.from({length:sets},(_,i)=>`${ex.id}-${i}`);
     const done=keys.filter(k=>sess.sets?.[k]?.done).length;
     return `<div class="card exercise"><div class="exercise-head"><div class="exercise-icon">${index+1}</div><div class="grow"><h3>${esc(ex.name)}</h3><div class="exercise-meta">${sets} set · ${esc(ex.reps)} tekrar · ${number(ex.rest)} sn dinlenme</div></div><div class="exercise-actions"><button class="icon-mini" data-action="edit-exercise" data-id="${esc(ex.id)}" title="Düzenle" aria-label="Hareketi düzenle">✎</button><button class="icon-mini" data-action="delete-exercise" data-id="${esc(ex.id)}" title="Sil" aria-label="Hareketi sil">✕</button></div></div>
+      ${previousExerciseCard(prev)}
       <div class="set-head"><span>SET</span><span>KG</span><span>TEKRAR</span><span>BİTTİ</span></div>
-      ${keys.map((key,i)=>{const s=sess.sets?.[key]||{};return `<div class="set-row ${s.done?'done':''}"><span class="set-n">${i+1}. set</span><input type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="—" aria-label="${esc(ex.name)} ${i+1}. set kilo" data-set-field="weight" data-exid="${esc(ex.id)}" data-setindex="${i}" value="${esc(s.weight ?? ex.weight ?? '')}"><input type="number" inputmode="numeric" min="0" max="1000" step="1" placeholder="${esc(ex.reps)}" aria-label="${esc(ex.name)} ${i+1}. set tekrar" data-set-field="reps" data-exid="${esc(ex.id)}" data-setindex="${i}" value="${esc(s.reps ?? '')}"><div class="set-check"><input type="checkbox" aria-label="${esc(ex.name)} ${i+1}. set tamamlandı" data-set-field="done" data-exid="${esc(ex.id)}" data-setindex="${i}" ${s.done?'checked':''}></div></div>`;}).join('')}
+      ${keys.map((key,i)=>{const s=sess.sets?.[key]||{}, prior=prev?.rows.find(r=>r.index===i);return `<div class="set-row ${s.done?'done':''}"><span class="set-n">${i+1}. set</span><div class="set-weight"><input type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="—" aria-label="${esc(ex.name)} ${i+1}. set kilo" data-set-field="weight" data-exid="${esc(ex.id)}" data-setindex="${i}" value="${esc(s.weight ?? ex.weight ?? '')}">${prior?.weight!=null?`<span class="prior-weight">Önceki: ${fmt(prior.weight,2)} kg</span>`:''}</div><input type="number" inputmode="numeric" min="0" max="1000" step="1" placeholder="${esc(ex.reps)}" aria-label="${esc(ex.name)} ${i+1}. set tekrar" data-set-field="reps" data-exid="${esc(ex.id)}" data-setindex="${i}" value="${esc(s.reps ?? '')}"><div class="set-check"><input type="checkbox" aria-label="${esc(ex.name)} ${i+1}. set tamamlandı" data-set-field="done" data-exid="${esc(ex.id)}" data-setindex="${i}" ${s.done?'checked':''}></div></div>`;}).join('')}
       <div class="between" style="margin-top:14px"><span class="tiny muted">${done}/${sets} set tamamlandı</span><button class="ghost" style="min-height:34px;padding:6px 10px" data-action="start-rest" data-seconds="${number(ex.rest,90)}">⏱ ${number(ex.rest,90)} sn dinlenme</button></div></div>`;
   }
   function renderNutrition(){
@@ -403,11 +440,21 @@
   function addFood(food,amount,meal='Öğün 1'){
     (data.foodLogs[selectedDate] ||= []).push({id:uid(),meal,name:food.name,emoji:food.emoji,unit:food.unit,base:food.base,amount, kcal:food.kcal,p:food.p,c:food.c,f:food.f});
   }
-  function setValue(exid,setIndex,field,value){
+  function setValue(exid,setIndex,field,value,target){
     const log=(data.workoutLogs[sessionKey()] ||= {date:selectedDate,dayId:selectedDayId,sets:{},completedAt:null});
     const key=`${exid}-${setIndex}`;const record=(log.sets[key] ||= {});
-    if(field==='done') record.done=!!value;
-    else record[field]=value===''?'':Math.max(0,number(value));
+    if(field==='done') {
+      record.done=!!value;
+      if(record.done){
+        // Görünür ağırlığı kaydet: program varsayılanı gösterilip değiştirilmemiş olsa bile.
+        const row=target?.closest('.set-row');
+        const weight=row?.querySelector('[data-set-field="weight"]')?.value;
+        const reps=row?.querySelector('[data-set-field="reps"]')?.value;
+        if(recordedValue(weight))record.weight=Number(weight);
+        if(recordedValue(reps))record.reps=Number(reps);
+        log.lastSetAt=new Date().toISOString();
+      }
+    } else record[field]=value===''?'':Math.max(0,number(value));
     save(); if(field==='done') render();
   }
   function openRest(seconds){timerSeconds=Math.min(900,Math.max(10,number(seconds,90)));timerUntil=Date.now()+timerSeconds*1000;updateRest();toast(`${timerSeconds} saniyelik dinlenme başladı`);}
@@ -432,7 +479,7 @@
     $('#today-chip').textContent='';
     updateSyncIndicator();
     const ready=!!client;
-    app.innerHTML=`<div class="auth-wrap"><p class="eyebrow">ALP FIT CLOUD · V2.2</p><h1>İki hesap.<br><span style="color:var(--accent)">Tek uygulama.</span></h1><p class="lead">Bilgisayardan programını kur, iPhone'dan takip et. Her kullanıcının verisi ayrıdır.</p>
+    app.innerHTML=`<div class="auth-wrap"><p class="eyebrow">ALP FIT CLOUD · V2.3</p><h1>İki hesap.<br><span style="color:var(--accent)">Tek uygulama.</span></h1><p class="lead">Bilgisayardan programını kur, iPhone'dan takip et. Her kullanıcının verisi ayrıdır.</p>
     ${!ready?`<div class="card"><h3>⚙ İlk kurulum gerekli</h3><p class="hint">Supabase bağlantısı henüz ayarlanmadı. Bilgisayarında <strong>config.js</strong> dosyasına Project URL ve <strong>publishable / anon</strong> anahtarını yaz. Önce <strong>supabase-setup.sql</strong> dosyasını Supabase SQL Editor'da çalıştır.</p><p class="hint">Asla secret veya service_role anahtarını ekleme.</p></div>`:
     `<div class="card"><h3>Hesabına giriş yap</h3><p class="hint" style="margin:9px 0 16px">Her kişi kendi e-postası ve şifresiyle giriş yapacak.</p>
     <form data-form="auth"><div class="field"><label>E-posta</label><input type="email" name="email" autocomplete="email" required placeholder="ornek@eposta.com"></div>
@@ -691,6 +738,7 @@
       case 'next-date': selectedDate=offsetDate(selectedDate,1);render();break;
       case 'today': selectedDate=today();render();break;
       case 'select-day':selectedDayId=id;moveTo('workout');break;
+      case 'open-last-workout':if(data.days.some(d=>d.id===id)&&/^\d{4}-\d{2}-\d{2}$/.test(btn.dataset.date||'')){selectedDayId=id;selectedDate=btn.dataset.date;moveTo('workout');}break;
       case 'edit-day':editDay();break;
       case 'add-exercise':exerciseForm(null);break;
       case 'edit-exercise':exerciseForm(getDay().exercises.find(ex=>ex.id===id));break;
@@ -766,7 +814,7 @@
       return;
     }
     if(target.id==='date-select'){if(/^\d{4}-\d{2}-\d{2}$/.test(target.value)){selectedDate=target.value;render();}return;}
-    if(target.dataset.setField){setValue(target.dataset.exid,target.dataset.setindex,target.dataset.setField,target.type==='checkbox'?target.checked:target.value);return;}
+    if(target.dataset.setField){setValue(target.dataset.exid,target.dataset.setindex,target.dataset.setField,target.type==='checkbox'?target.checked:target.value,target);return;}
   });
   document.addEventListener('submit',e=>{
     const form=e.target.closest('form[data-form]');if(!form)return;e.preventDefault();const fd=new FormData(form);const val=name=>String(fd.get(name)??'').trim();

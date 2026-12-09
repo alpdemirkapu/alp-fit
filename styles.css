@@ -122,3 +122,17 @@ input, select, textarea { font-size:16px; }
 .library-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .library-actions .library-btn{min-height:35px;padding:7px 10px;font-size:11px;border-radius:10px}
 @media(max-width:560px){.library-item{flex-wrap:wrap}.library-info{flex-basis:calc(100% - 57px)}.library-actions{width:100%;justify-content:flex-end;padding-left:51px}}
+
+/* v2.3 — geçmiş antrenman / ağırlık */
+.last-workout{border-left:3px solid var(--accent)}
+.last-workout .eyebrow{margin-bottom:8px}
+.last-workout .secondary{flex-shrink:0;min-height:40px;font-size:12px;padding:8px 10px}
+.last-workout .tiny{margin-top:8px}
+.previous-exercise{margin:12px 0 5px;padding:10px;border-radius:12px;background:var(--card2);border:1px solid var(--line)}
+.previous-label{font-size:10px;font-weight:800;letter-spacing:.25px;color:var(--muted);margin-bottom:8px}
+.previous-sets{display:flex;flex-wrap:wrap;gap:7px}
+.previous-set{display:flex;flex-direction:column;gap:2px;min-width:74px;max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:9px;font-size:10px;color:var(--muted)}
+.previous-set strong{font-size:13px;color:var(--accent);overflow-wrap:anywhere}
+.set-weight{min-width:0;display:flex;flex-direction:column;gap:3px}
+.prior-weight{font-size:10px;color:var(--accent);text-align:center;overflow-wrap:anywhere}
+@media(max-width:350px){.last-workout .between{flex-wrap:wrap}}
