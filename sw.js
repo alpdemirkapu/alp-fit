@@ -1,5 +1,5 @@
-const CACHE = 'alp-fit-shell-v2.3-20261209';
-const SHELL = ['./', './index.html', './styles.css?v=2.3', './importer.js?v=2.1', './app.js?v=2.3', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+const CACHE = 'alp-fit-shell-v2.4-20261214';
+const SHELL = ['./', './index.html', './styles.css?v=2.4', './importer.js?v=2.1', './app.js?v=2.4', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });

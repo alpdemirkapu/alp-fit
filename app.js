@@ -4,7 +4,7 @@
   const V2_CACHE_PREFIX = 'alpfit-v2-cache-';
   const V2_DIRTY_PREFIX = 'alpfit-v2-pending-';
   const APP_VERSION = 1; // Yerel veri şeması v1 kalır: mevcut kayıtlar silinmez.
-  const APP_LABEL = '2.3';
+  const APP_LABEL = '2.4';
   const $ = (selector) => document.querySelector(selector);
   const app = $('#app');
   const today = () => {
@@ -42,6 +42,8 @@
   }
   let data=emptyData();
   let view='home', selectedDate=today(), selectedDayId=data.days[0]?.id || 'day1', timerUntil=0, timerSeconds=0, toastTimeout=0;
+  // Geçmiş kayıt kısayoluyla açılan tarih yalnızca o ekran ziyareti için geçerli.
+  let historyOpen=false;
   const foodLibrary = [
     {id:'oats',name:'Yulaf ezmesi',emoji:'🥣',unit:'g',base:100,kcal:389,p:16.9,c:66.3,f:6.9},
     {id:'nesquik',name:'Nesquik gevrek (tahmini)',emoji:'🍫',unit:'g',base:100,kcal:382,p:8,c:77,f:3.1},
@@ -319,7 +321,14 @@
   }
   function openDialog(title,body){$('#dialog-title').textContent=title;$('#dialog-content').innerHTML=body;$('#dialog-backdrop').hidden=false;document.body.style.overflow='hidden';const el=$('#dialog-content input, #dialog-content select');if(el) setTimeout(()=>el.focus(),80);}
   function closeDialog(){$('#dialog-backdrop').hidden=true;$('#dialog-content').innerHTML='';document.body.style.overflow='';pendingWorkoutImport=null;}
-  function moveTo(tab){view=tab;closeDialog();render();window.scrollTo({top:0,behavior:'instant'});}
+  function moveTo(tab,recordDate=null){
+    if(recordDate!==null){selectedDate=recordDate;historyOpen=true;}
+    else {
+      if(tab==='home'||historyOpen)selectedDate=today();
+      historyOpen=false;
+    }
+    view=tab;closeDialog();render();window.scrollTo({top:0,behavior:'instant'});
+  }
   function editDay(){const d=getDay();openDialog('Antrenman gününü düzenle',`<form data-form="edit-day"><div class="field"><label>Gün adı</label><input name="name" maxlength="45" required value="${esc(d.name)}" placeholder="Örn. Göğüs & Triceps"></div><div class="field"><label>Odak / açıklama</label><input name="focus" maxlength="90" value="${esc(d.focus)}" placeholder="Örn. Üst vücut"></div><button class="primary wide" type="submit">Kaydet</button></form>`);}
   function exerciseForm(ex){const editing=!!ex;openDialog(editing?'Hareketi düzenle':'Yeni hareket ekle',`<form data-form="exercise" data-exid="${editing?esc(ex.id):''}">
       <div class="field"><label>Hareket adı</label><input name="name" required maxlength="70" placeholder="Örn. Bench Press" value="${esc(ex?.name||'')}"></div>
@@ -479,7 +488,7 @@
     $('#today-chip').textContent='';
     updateSyncIndicator();
     const ready=!!client;
-    app.innerHTML=`<div class="auth-wrap"><p class="eyebrow">ALP FIT CLOUD · V2.3</p><h1>İki hesap.<br><span style="color:var(--accent)">Tek uygulama.</span></h1><p class="lead">Bilgisayardan programını kur, iPhone'dan takip et. Her kullanıcının verisi ayrıdır.</p>
+    app.innerHTML=`<div class="auth-wrap"><p class="eyebrow">ALP FIT CLOUD · V2.4</p><h1>İki hesap.<br><span style="color:var(--accent)">Tek uygulama.</span></h1><p class="lead">Bilgisayardan programını kur, iPhone'dan takip et. Her kullanıcının verisi ayrıdır.</p>
     ${!ready?`<div class="card"><h3>⚙ İlk kurulum gerekli</h3><p class="hint">Supabase bağlantısı henüz ayarlanmadı. Bilgisayarında <strong>config.js</strong> dosyasına Project URL ve <strong>publishable / anon</strong> anahtarını yaz. Önce <strong>supabase-setup.sql</strong> dosyasını Supabase SQL Editor'da çalıştır.</p><p class="hint">Asla secret veya service_role anahtarını ekleme.</p></div>`:
     `<div class="card"><h3>Hesabına giriş yap</h3><p class="hint" style="margin:9px 0 16px">Her kişi kendi e-postası ve şifresiyle giriş yapacak.</p>
     <form data-form="auth"><div class="field"><label>E-posta</label><input type="email" name="email" autocomplete="email" required placeholder="ornek@eposta.com"></div>
@@ -548,7 +557,7 @@
         data=normalizeData(result.data.payload);
         localStorage.setItem(cacheKey(),JSON.stringify(data));
       }
-      selectedDayId=data.days[0]?.id||'day1';selectedDate=today();view='home';render();
+      selectedDayId=data.days[0]?.id||'day1';selectedDate=today();historyOpen=false;view='home';render();
       if(needsSevenDays && !hasPending)save(); // 6. ve 7. gün buluta da güvenli şekilde eklenir.
       await loadShares();
       if(syncBlocked)toast(syncMessage);
@@ -736,9 +745,9 @@
       case 'confirm-program-import': confirmProgramImport();break;
       case 'prev-date': selectedDate=offsetDate(selectedDate,-1);render();break;
       case 'next-date': selectedDate=offsetDate(selectedDate,1);render();break;
-      case 'today': selectedDate=today();render();break;
+      case 'today': selectedDate=today();historyOpen=false;render();break;
       case 'select-day':selectedDayId=id;moveTo('workout');break;
-      case 'open-last-workout':if(data.days.some(d=>d.id===id)&&/^\d{4}-\d{2}-\d{2}$/.test(btn.dataset.date||'')){selectedDayId=id;selectedDate=btn.dataset.date;moveTo('workout');}break;
+      case 'open-last-workout':if(data.days.some(d=>d.id===id)&&/^\d{4}-\d{2}-\d{2}$/.test(btn.dataset.date||'')){selectedDayId=id;moveTo('workout',btn.dataset.date);}break;
       case 'edit-day':editDay();break;
       case 'add-exercise':exerciseForm(null);break;
       case 'edit-exercise':exerciseForm(getDay().exercises.find(ex=>ex.id===id));break;
